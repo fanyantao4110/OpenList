@@ -203,6 +203,17 @@ func (d *Wopan) Remove(ctx context.Context, obj model.Obj) error {
 }
 
 func (d *Wopan) Put(ctx context.Context, dstDir model.Obj, stream model.FileStreamer, up driver.UpdateProgress) error {
+	// upload2C answers 400 Bad Request for fileSize <= 0, and 联通云盘 has no way to
+	// create an empty file (its own web uploader skips them). WebDAV clients such as
+	// Windows Explorer still send a zero-length PUT to create the file before sending
+	// its content, so treat that as the placeholder it is instead of failing the
+	// transfer and making the client retry until it hangs.
+	switch size := stream.GetSize(); {
+	case size == 0:
+		return nil
+	case size < 0:
+		return fmt.Errorf("cannot upload %q with unknown size %d", stream.GetName(), size)
+	}
 	_, err := d.client.Upload2C(d.getSpaceType(), wopan.Upload2CFile{
 		Name:        stream.GetName(),
 		Size:        stream.GetSize(),
